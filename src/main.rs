@@ -19,8 +19,18 @@ fn main() {
                 println!("request_target: {request_target}");
 
                 let _result;
-                if request_target == "/" {
-                    _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
+                let parts: Vec<&str> = request_target.split('/').collect();
+
+                if parts[0] == "echo" {
+                    let content_len = parts[1].len();
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\n\
+                        Content-Type: text/plain\r\n\
+                        Content-Length: {}\r\n\r\n\
+                        {}",
+                        content_len, parts[1]
+                    );
+                    _result = _stream.write(response.as_bytes());
                 } else {
                     _result = _stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
                 }
