@@ -23,7 +23,7 @@ fn main() {
                 println!("parts: {:?}", parts);
 
                 if parts[1] == "echo" {
-                    let content_len = parts[1].len();
+                    let content_len = parts[2].len();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\n\
                         Content-Type: text/plain\r\n\
