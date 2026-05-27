@@ -22,14 +22,14 @@ fn main() {
                 let parts: Vec<&str> = request_target.split('/').collect();
                 println!("parts: {:?}", parts);
 
-                if parts[0] == "echo" {
+                if parts[1] == "echo" {
                     let content_len = parts[1].len();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\n\
                         Content-Type: text/plain\r\n\
                         Content-Length: {}\r\n\r\n\
                         {}",
-                        content_len, parts[1]
+                        content_len, parts[2]
                     );
                     _result = _stream.write(response.as_bytes());
                 } else {
