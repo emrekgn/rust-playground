@@ -22,7 +22,9 @@ fn main() {
                 let parts: Vec<&str> = request_target.split('/').collect();
                 println!("parts: {:?}", parts);
 
-                if parts[1] == "echo" {
+                if request_target == "/" {
+                    _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
+                } else if parts[1] == "echo" {
                     let content_len = parts[2].len();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\n\
