@@ -93,8 +93,12 @@ fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Er
         }
     }
 
-    return Err(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        "Invalid HTTP request format",
-    ));
+    if req.request_target.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Invalid HTTP request format",
+        ));
+    }
+
+    Ok(req)
 }
