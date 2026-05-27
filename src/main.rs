@@ -20,6 +20,7 @@ fn main() {
 
                 let _result;
                 let parts: Vec<&str> = request_target.split('/').collect();
+                println!("parts: {:?}", parts);
 
                 if parts[0] == "echo" {
                     let content_len = parts[1].len();
