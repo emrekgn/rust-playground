@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::TcpListener;
 use std::{
     io::{Error, Read, Write},
@@ -6,7 +7,8 @@ use std::{
 
 struct HttpRequest {
     request_target: String,
-    user_agent_header: String,
+    request_target_parts: Vec<String>,
+    headers: HashMap<String, String>,
 }
 
 fn main() {
@@ -66,38 +68,34 @@ fn main() {
     }
 }
 
-fn get_request_header(stream: &mut TcpStream, header: &str) -> Result<String, Error> {
+fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Error> {
     let mut buffer: [u8; 512] = [0; 512];
+    let mut req: HttpRequest = HttpRequest {
+        request_target: String::new(),
+        request_target_parts: vec![],
+        headers: HashMap::new(),
+    };
+
     let bytes_read = stream.read(&mut buffer);
-    println!("bytes_read: {:?}", bytes_read);
-
     let request_str = String::from_utf8_lossy(&buffer[..bytes_read?]);
-    println!("str: {request_str}");
+    let mut it = request_str.lines();
 
-    if let Some(header_line) = request_str.lines().find(|&x| x.starts_with(header)) {
-        let header_val = header_line.replace(header, "");
-        if !header_val.is_empty() {
-            return Ok(header_val.trim().to_string());
-        }
-    }
-
-    return Err(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        "Invalid HTTP request format",
-    ));
-}
-
-fn get_request_target(stream: &mut TcpStream) -> Result<String, Error> {
-    let mut buffer: [u8; 512] = [0; 512];
-    let bytes_read = stream.read(&mut buffer);
-
-    let request_str = String::from_utf8_lossy(&buffer[..bytes_read?]);
-
-    if let Some(first_line) = request_str.lines().next() {
+    // Fill request target & its parts (parts are set only for convenience)
+    if let Some(first_line) = it.next() {
         let parts: Vec<&str> = first_line.split_whitespace().collect();
 
         if parts.len() >= 2 {
-            return Ok(parts[1].to_string());
+            req.request_target = parts[1].to_string();
+            let parts: Vec<&str> = parts[1].split('/').collect();
+            req.request_target_parts = parts.iter().map(|&s| s.to_owned()).collect();
+        }
+    }
+
+    if let Some(header_line) = it.find(|&x| x.starts_with(header)) {
+        let header_val = header_line.replace(header, "");
+        if !header_val.is_empty() {
+            req.headers
+                .insert(header.to_string(), header_val.trim().to_string());
         }
     }
 
