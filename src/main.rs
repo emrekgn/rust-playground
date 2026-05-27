@@ -22,19 +22,13 @@ fn main() {
         match stream {
             Ok(mut _stream) => {
                 println!("accepted new connection");
-
-                let request_target = get_request_target(&mut _stream).unwrap();
-                println!("request_target: {request_target}");
-
+                let req = parse_request(&mut _stream, USER_AGENT_HEADER).unwrap();
                 let _result;
-                let parts: Vec<&str> = request_target.split('/').collect();
-                println!("parts: {:?}", parts);
 
-                if request_target == "/" {
+                if req.request_target == "/" {
                     _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
-                } else if request_target == "/user-agent" {
-                    let user_agent: String =
-                        get_request_header(&mut _stream, USER_AGENT_HEADER).unwrap();
+                } else if req.request_target == "/user-agent" {
+                    let user_agent = req.headers.get(&USER_AGENT_HEADER.to_string()).unwrap();
                     let content_len = user_agent.len();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\n\
@@ -44,14 +38,14 @@ fn main() {
                         content_len, user_agent
                     );
                     _result = _stream.write(response.as_bytes());
-                } else if parts[1] == "echo" {
-                    let content_len = parts[2].len();
+                } else if req.request_target_parts[1] == "echo" {
+                    let content_len = req.request_target_parts[2].len();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\n\
                         Content-Type: text/plain\r\n\
                         Content-Length: {}\r\n\r\n\
                         {}",
-                        content_len, parts[2]
+                        content_len, req.request_target_parts[2]
                     );
                     _result = _stream.write(response.as_bytes());
                 } else {
