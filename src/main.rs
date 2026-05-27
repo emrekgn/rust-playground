@@ -86,10 +86,10 @@ fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Er
     }
 
     if let Some(header_line) = it.find(|&x| x.starts_with(header)) {
-        let header_val = header_line.replace(header, "");
-        if !header_val.is_empty() {
+        if let Some((_, value)) = header_line.split_once(':') {
+            let clean_value = value.trim(); // This removes the space after the colon
             req.headers
-                .insert(header.to_string(), header_val.trim().to_string());
+                .insert(header.to_string(), clean_value.to_string());
         }
     }
 
