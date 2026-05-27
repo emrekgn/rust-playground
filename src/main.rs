@@ -69,8 +69,10 @@ fn main() {
 fn get_request_header(stream: &mut TcpStream, header: &str) -> Result<String, Error> {
     let mut buffer: [u8; 512] = [0; 512];
     let bytes_read = stream.read(&mut buffer);
+    println!("bytes_read: {:?}", bytes_read);
 
     let request_str = String::from_utf8_lossy(&buffer[..bytes_read?]);
+    println!("str: {request_str}");
 
     if let Some(header_line) = request_str.lines().find(|&x| x.starts_with(header)) {
         let header_val = header_line.replace(header, "");
