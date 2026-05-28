@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::TcpListener;
+use std::thread;
 use std::{
     io::{Error, Read, Write},
     net::TcpStream,
@@ -21,44 +22,50 @@ fn main() {
     for stream in listener.incoming() {
         match stream {
             Ok(mut _stream) => {
-                println!("accepted new connection");
-                let req = parse_request(&mut _stream, USER_AGENT_HEADER).unwrap();
-                let _result;
-
-                if req.request_target == "/" {
-                    _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
-                } else if req.request_target == "/user-agent" {
-                    let user_agent = req.headers.get(&USER_AGENT_HEADER.to_string()).unwrap();
-                    let content_len = user_agent.len();
-                    let response = format!(
-                        "HTTP/1.1 200 OK\r\n\
-                        Content-Type: text/plain\r\n\
-                        Content-Length: {}\r\n\r\n\
-                        {}",
-                        content_len, user_agent
-                    );
-                    _result = _stream.write(response.as_bytes());
-                } else if req.request_target_parts[1] == "echo" {
-                    let content_len = req.request_target_parts[2].len();
-                    let response = format!(
-                        "HTTP/1.1 200 OK\r\n\
-                        Content-Type: text/plain\r\n\
-                        Content-Length: {}\r\n\r\n\
-                        {}",
-                        content_len, req.request_target_parts[2]
-                    );
-                    _result = _stream.write(response.as_bytes());
-                } else {
-                    _result = _stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
-                }
-                if _result.is_err() {
-                    println!("failed to write to result");
-                }
+                thread::spawn(|| {
+                    handle_stream(_stream);
+                });
             }
             Err(e) => {
                 println!("error: {}", e);
             }
         }
+    }
+}
+
+fn handle_stream(mut _stream: TcpStream) {
+    println!("accepted new connection");
+    let req = parse_request(&mut _stream, USER_AGENT_HEADER).unwrap();
+    let _result;
+
+    if req.request_target == "/" {
+        _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
+    } else if req.request_target == "/user-agent" {
+        let user_agent = req.headers.get(&USER_AGENT_HEADER.to_string()).unwrap();
+        let content_len = user_agent.len();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\n\
+                        Content-Type: text/plain\r\n\
+                        Content-Length: {}\r\n\r\n\
+                        {}",
+            content_len, user_agent
+        );
+        _result = _stream.write(response.as_bytes());
+    } else if req.request_target_parts[1] == "echo" {
+        let content_len = req.request_target_parts[2].len();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\n\
+                        Content-Type: text/plain\r\n\
+                        Content-Length: {}\r\n\r\n\
+                        {}",
+            content_len, req.request_target_parts[2]
+        );
+        _result = _stream.write(response.as_bytes());
+    } else {
+        _result = _stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
+    }
+    if _result.is_err() {
+        println!("failed to write to result");
     }
 }
 
