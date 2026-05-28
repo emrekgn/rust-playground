@@ -1,17 +1,39 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::fs::File;
 use std::net::TcpListener;
 use std::path::Path;
+use std::str::FromStr;
 use std::thread;
 use std::{
     io::{Error, Read, Write},
     net::TcpStream,
 };
 
+#[derive(Debug, PartialEq)]
+enum HttpVerb {
+    POST,
+    GET,
+}
+
+impl FromStr for HttpVerb {
+    type Err = ();
+
+    fn from_str(input: &str) -> Result<HttpVerb, Self::Err> {
+        match input.to_lowercase().as_str() {
+            "get" => Ok(HttpVerb::GET),
+            "post" => Ok(HttpVerb::POST),
+            _ => Err(()),
+        }
+    }
+}
+
 struct HttpRequest {
+    verb: HttpVerb,
     request_target: String,
     headers: HashMap<String, String>,
+    body: String,
 }
 
 const USER_AGENT_HEADER: &str = "User-Agent";
@@ -35,7 +57,7 @@ fn main() {
 
 fn handle_stream(mut stream: TcpStream) {
     println!("accepted new connection");
-    let req = parse_request(&mut stream, USER_AGENT_HEADER).unwrap();
+    let req = parse_request(&mut stream).unwrap();
     let _result;
 
     _result = match req.request_target.as_str() {
@@ -43,7 +65,13 @@ fn handle_stream(mut stream: TcpStream) {
         "/user-agent" => handle_user_agent(&mut stream, &req),
         path if path.starts_with("/files/") => {
             let filename = &path[7..]; // Extract file name
-            handle_files(&mut stream, filename)
+            if req.verb == HttpVerb::GET {
+                handle_get_file(&mut stream, filename)
+            } else if req.verb == HttpVerb::POST {
+                handle_post_file(&mut stream, filename, req.body.as_str())
+            } else {
+                handle_404(&mut stream)
+            }
         }
         path if path.starts_with("/echo/") => {
             let echo = &path[6..]; // Extract string to echo
@@ -85,7 +113,7 @@ fn handle_echo(stream: &mut TcpStream, echo: &str) -> Result<usize, Error> {
     stream.write(response.as_bytes())
 }
 
-fn handle_files(stream: &mut TcpStream, filename: &str) -> Result<usize, Error> {
+fn handle_get_file(stream: &mut TcpStream, filename: &str) -> Result<usize, Error> {
     // Get file directory
     let args: Vec<String> = env::args().collect();
     let directory: &String;
@@ -113,37 +141,75 @@ fn handle_files(stream: &mut TcpStream, filename: &str) -> Result<usize, Error> 
     }
 }
 
+fn handle_post_file(stream: &mut TcpStream, filename: &str, body: &str) -> Result<usize, Error> {
+    // Get file directory
+    let args: Vec<String> = env::args().collect();
+    let directory: &String;
+    if args.len() >= 3 && args[1] == "--directory" {
+        directory = &args[2];
+        println!("The directory is: {}", directory);
+    } else {
+        return stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
+    }
+
+    let path = Path::new(directory).join(filename);
+    let mut file = File::create(path)?;
+    write!(file, "{}", body);
+
+    stream.write(b"HTTP/1.1 201 Created\r\n\r\n")
+}
+
 fn handle_404(stream: &mut TcpStream) -> Result<usize, Error> {
     stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n")
 }
 
-fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Error> {
+fn parse_request(stream: &mut TcpStream) -> Result<HttpRequest, Error> {
     let mut buffer: [u8; 512] = [0; 512];
     let mut req: HttpRequest = HttpRequest {
+        verb: HttpVerb::GET,
         request_target: String::new(),
         headers: HashMap::new(),
+        body: String::new(),
     };
 
     let bytes_read = stream.read(&mut buffer);
     let request_str = String::from_utf8_lossy(&buffer[..bytes_read?]);
     let mut it = request_str.lines();
 
-    // Fill request target & its parts (parts are set only for convenience)
+    // 1. Read HTTP verb (i.e. method) and request path (i.e. request target)
     if let Some(first_line) = it.next() {
         let parts: Vec<&str> = first_line.split_whitespace().collect();
 
         if parts.len() >= 2 {
+            req.verb = HttpVerb::from_str(parts[0]).unwrap();
             req.request_target = parts[1].to_string();
         }
     }
 
-    if let Some(header_line) = it.find(|&x| x.starts_with(header)) {
-        if let Some((_, value)) = header_line.split_once(':') {
-            let clean_value = value.trim(); // This removes the space after the colon
-            req.headers
-                .insert(header.to_string(), clean_value.to_string());
+    // 2. Read HTTP headers
+    loop {
+        if let Some(line) = it.next() {
+            if line == "\r\n" {
+                break;
+            } // End of headers
+            if let Some((key, value)) = line.split_once(':') {
+                let clean_value = value.trim(); // This removes the space after the colon
+                req.headers.insert(key.to_string(), clean_value.to_string());
+            }
+        } else {
+            break;
         }
     }
+
+    // 3. Read request body
+    let mut body = Vec::new();
+    while let Some(line) = it.next() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        body.push(line);
+    }
+    req.body = body.join("");
 
     if req.request_target.is_empty() {
         return Err(std::io::Error::new(
