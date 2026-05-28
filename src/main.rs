@@ -173,47 +173,40 @@ fn parse_request(stream: &mut TcpStream) -> Result<HttpRequest, Error> {
         body: String::new(),
     };
 
-    let bytes_read = stream.read(&mut buffer);
-    let request_str = String::from_utf8_lossy(&buffer[..bytes_read?]);
+    let bytes_read = stream.read(&mut buffer)?;
+    let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
     let mut it = request_str.lines();
 
-    // 1. Read HTTP verb (i.e. method) and request path (i.e. request target)
+    // 1. Request line
     if let Some(first_line) = it.next() {
         let parts: Vec<&str> = first_line.split_whitespace().collect();
-
         if parts.len() >= 2 {
             req.verb = HttpVerb::from_str(parts[0]).unwrap();
             req.request_target = parts[1].to_string();
         }
     }
 
-    // 2. Read HTTP headers
+    // 2. Headers - break on the empty line that separates headers from body
     loop {
-        if let Some(line) = it.next() {
-            if line == "\r\n" {
-                break;
-            } // End of headers
-            if let Some((key, value)) = line.split_once(':') {
-                let clean_value = value.trim(); // This removes the space after the colon
-                req.headers.insert(key.to_string(), clean_value.to_string());
+        match it.next() {
+            Some(line) if line.is_empty() => break,
+            Some(line) => {
+                if let Some((key, value)) = line.split_once(':') {
+                    req.headers
+                        .insert(key.to_string(), value.trim().to_string());
+                }
             }
-        } else {
-            break;
+            None => break,
         }
     }
 
-    // 3. Read request body
-    let mut body = Vec::new();
-    while let Some(line) = it.next() {
-        if line.trim().is_empty() {
-            continue;
+    // 3. Body - read exactly Content-Length bytes
+    if let Some(len_str) = req.headers.get("Content-Length") {
+        if let Ok(content_length) = len_str.parse::<usize>() {
+            let remaining = it.collect::<Vec<&str>>().join("\n");
+            req.body = remaining[..content_length.min(remaining.len())].to_string();
         }
-        body.push(line);
     }
-    req.body = body.join("");
-
-    let b = req.body;
-    println!("body first:{b}");
 
     if req.request_target.is_empty() {
         return Err(std::io::Error::new(
