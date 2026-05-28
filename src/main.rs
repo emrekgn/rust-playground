@@ -1,5 +1,8 @@
 use std::collections::HashMap;
+use std::env;
+use std::fs;
 use std::net::TcpListener;
+use std::path::Path;
 use std::thread;
 use std::{
     io::{Error, Read, Write},
@@ -8,7 +11,6 @@ use std::{
 
 struct HttpRequest {
     request_target: String,
-    request_target_parts: Vec<String>,
     headers: HashMap<String, String>,
 }
 
@@ -31,47 +33,94 @@ fn main() {
     }
 }
 
-fn handle_stream(mut _stream: TcpStream) {
+fn handle_stream(mut stream: TcpStream) {
     println!("accepted new connection");
-    let req = parse_request(&mut _stream, USER_AGENT_HEADER).unwrap();
+    let req = parse_request(&mut stream, USER_AGENT_HEADER).unwrap();
     let _result;
 
-    if req.request_target == "/" {
-        _result = _stream.write(b"HTTP/1.1 200 OK\r\n\r\n");
-    } else if req.request_target == "/user-agent" {
-        let user_agent = req.headers.get(&USER_AGENT_HEADER.to_string()).unwrap();
-        let content_len = user_agent.len();
-        let response = format!(
-            "HTTP/1.1 200 OK\r\n\
-                        Content-Type: text/plain\r\n\
-                        Content-Length: {}\r\n\r\n\
-                        {}",
-            content_len, user_agent
-        );
-        _result = _stream.write(response.as_bytes());
-    } else if req.request_target_parts[1] == "echo" {
-        let content_len = req.request_target_parts[2].len();
-        let response = format!(
-            "HTTP/1.1 200 OK\r\n\
-                        Content-Type: text/plain\r\n\
-                        Content-Length: {}\r\n\r\n\
-                        {}",
-            content_len, req.request_target_parts[2]
-        );
-        _result = _stream.write(response.as_bytes());
-    } else {
-        _result = _stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
-    }
+    _result = match req.request_target.as_str() {
+        "/" => handle_root(&mut stream),
+        "/user-agent" => handle_user_agent(&mut stream, &req),
+        path if path.starts_with("/files/") => {
+            let filename = &path[7..]; // Extract file name
+            handle_files(&mut stream, filename)
+        }
+        path if path.starts_with("/echo/") => {
+            let echo = &path[6..]; // Extract string to echo
+            handle_echo(&mut stream, echo)
+        }
+        _ => handle_404(&mut stream),
+    };
     if _result.is_err() {
         println!("failed to write to result");
     }
+}
+
+fn handle_root(stream: &mut TcpStream) -> Result<usize, Error> {
+    stream.write(b"HTTP/1.1 200 OK\r\n\r\n")
+}
+
+fn handle_user_agent(stream: &mut TcpStream, req: &HttpRequest) -> Result<usize, Error> {
+    let user_agent = req.headers.get(&USER_AGENT_HEADER.to_string()).unwrap();
+    let content_len = user_agent.len();
+    let response = format!(
+        "HTTP/1.1 200 OK\r\n\
+                        Content-Type: text/plain\r\n\
+                        Content-Length: {}\r\n\r\n\
+                        {}",
+        content_len, user_agent
+    );
+    stream.write(response.as_bytes())
+}
+
+fn handle_echo(stream: &mut TcpStream, echo: &str) -> Result<usize, Error> {
+    let content_len = echo.len();
+    let response = format!(
+        "HTTP/1.1 200 OK\r\n\
+        Content-Type: text/plain\r\n\
+        Content-Length: {}\r\n\r\n\
+        {}",
+        content_len, echo
+    );
+    stream.write(response.as_bytes())
+}
+
+fn handle_files(stream: &mut TcpStream, filename: &str) -> Result<usize, Error> {
+    // Get file directory
+    let args: Vec<String> = env::args().collect();
+    let directory: &String;
+    if args.len() >= 3 && args[1] == "--directory" {
+        directory = &args[2];
+        println!("The directory is: {}", directory);
+    } else {
+        return stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n");
+    }
+
+    let path = Path::new(directory).join(filename);
+    if !path.exists() {
+        stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n")
+    } else {
+        let contents: String = fs::read_to_string(path)?;
+        let content_len = contents.len();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\n\
+            Content-Type: application/octet-stream\r\n\
+            Content-Length: {}\r\n\r\n\
+            {}",
+            content_len, contents
+        );
+        stream.write(response.as_bytes())
+    }
+}
+
+fn handle_404(stream: &mut TcpStream) -> Result<usize, Error> {
+    stream.write(b"HTTP/1.1 404 Not Found\r\n\r\n")
 }
 
 fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Error> {
     let mut buffer: [u8; 512] = [0; 512];
     let mut req: HttpRequest = HttpRequest {
         request_target: String::new(),
-        request_target_parts: vec![],
         headers: HashMap::new(),
     };
 
@@ -85,8 +134,6 @@ fn parse_request(stream: &mut TcpStream, header: &str) -> Result<HttpRequest, Er
 
         if parts.len() >= 2 {
             req.request_target = parts[1].to_string();
-            let parts: Vec<&str> = parts[1].split('/').collect();
-            req.request_target_parts = parts.iter().map(|&s| s.to_owned()).collect();
         }
     }
 
