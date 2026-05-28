@@ -212,6 +212,9 @@ fn parse_request(stream: &mut TcpStream) -> Result<HttpRequest, Error> {
     }
     req.body = body.join("");
 
+    let b = req.body;
+    println!("body first:{b}");
+
     if req.request_target.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
