@@ -12,12 +12,10 @@ struct HttpRequest {
     headers: HashMap<String, String>,
 }
 
-fn main() {
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    println!("Logs from your program will appear here!");
+const USER_AGENT_HEADER: &str = "User-Agent";
 
+fn main() {
     let listener = TcpListener::bind("127.0.0.1:4221").unwrap();
-    const USER_AGENT_HEADER: &str = "User-Agent";
 
     for stream in listener.incoming() {
         match stream {
