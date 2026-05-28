@@ -154,7 +154,8 @@ fn handle_post_file(stream: &mut TcpStream, filename: &str, body: &str) -> Resul
 
     let path = Path::new(directory).join(filename);
     let mut file = File::create(path)?;
-    write!(file, "{}", body);
+    println!("body built: {body}");
+    let _ = write!(file, "{}", body);
 
     stream.write(b"HTTP/1.1 201 Created\r\n\r\n")
 }
