@@ -37,6 +37,7 @@ struct HttpRequest {
 }
 
 const USER_AGENT_HEADER: &str = "User-Agent";
+const ACCEPT_ENCODING: &str = "Accept-Encoding";
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:4221").unwrap();
@@ -75,7 +76,7 @@ fn handle_stream(mut stream: TcpStream) {
         }
         path if path.starts_with("/echo/") => {
             let echo = &path[6..]; // Extract string to echo
-            handle_echo(&mut stream, echo)
+            handle_echo(&mut stream, echo, &req)
         }
         _ => handle_404(&mut stream),
     };
@@ -101,15 +102,29 @@ fn handle_user_agent(stream: &mut TcpStream, req: &HttpRequest) -> Result<usize,
     stream.write(response.as_bytes())
 }
 
-fn handle_echo(stream: &mut TcpStream, echo: &str) -> Result<usize, Error> {
+fn handle_echo(stream: &mut TcpStream, echo: &str, req: &HttpRequest) -> Result<usize, Error> {
     let content_len = echo.len();
-    let response = format!(
-        "HTTP/1.1 200 OK\r\n\
-        Content-Type: text/plain\r\n\
-        Content-Length: {}\r\n\r\n\
+    let response: String;
+    if req.headers.contains_key(ACCEPT_ENCODING)
+        && req.headers.get(ACCEPT_ENCODING).unwrap_or(&"".to_string()) == "gzip"
+    {
+        response = format!(
+            "HTTP/1.1 200 OK\r\n\
+            Content-Type: text/plain\r\n\
+            Content-Encoding: gzip\r\n\
+            Content-Length: {}\r\n\r\n\
         {}",
-        content_len, echo
-    );
+            content_len, echo
+        );
+    } else {
+        response = format!(
+            "HTTP/1.1 200 OK\r\n\
+            Content-Type: text/plain\r\n\
+            Content-Length: {}\r\n\r\n\
+        {}",
+            content_len, echo
+        );
+    }
     stream.write(response.as_bytes())
 }
 
