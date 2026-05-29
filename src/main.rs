@@ -60,30 +60,42 @@ fn main() {
 
 fn handle_stream(mut stream: TcpStream) {
     println!("accepted new connection");
-    let req = parse_request(&mut stream).unwrap();
-    let _result;
 
-    _result = match req.request_target.as_str() {
-        "/" => handle_root(&mut stream),
-        "/user-agent" => handle_user_agent(&mut stream, &req),
-        path if path.starts_with("/files/") => {
-            let filename = &path[7..]; // Extract file name
-            if req.verb == HttpVerb::GET {
-                handle_get_file(&mut stream, filename)
-            } else if req.verb == HttpVerb::POST {
-                handle_post_file(&mut stream, filename, req.body.as_str())
-            } else {
-                handle_404(&mut stream)
+    loop {
+        let req = match parse_request(&mut stream) {
+            Ok(req) => req,
+            Err(_) => break, // Client closed connection or bad request
+        };
+
+        let keep_alive = req
+            .headers
+            .get("Connection")
+            .map(|v| v.to_lowercase() != "close")
+            .unwrap_or(true); // HTTP/1.1 default is keep-alive
+
+        let result = match req.request_target.as_str() {
+            "/" => handle_root(&mut stream),
+            "/user-agent" => handle_user_agent(&mut stream, &req),
+            path if path.starts_with("/files/") => {
+                let filename = &path[7..]; // Extract file name
+                if req.verb == HttpVerb::GET {
+                    handle_get_file(&mut stream, filename)
+                } else if req.verb == HttpVerb::POST {
+                    handle_post_file(&mut stream, filename, req.body.as_str())
+                } else {
+                    handle_404(&mut stream)
+                }
             }
+            path if path.starts_with("/echo/") => {
+                let echo = &path[6..]; // Extract string to echo
+                handle_echo(&mut stream, echo, &req)
+            }
+            _ => handle_404(&mut stream),
+        };
+
+        if result.is_err() || !keep_alive {
+            break;
         }
-        path if path.starts_with("/echo/") => {
-            let echo = &path[6..]; // Extract string to echo
-            handle_echo(&mut stream, echo, &req)
-        }
-        _ => handle_404(&mut stream),
-    };
-    if _result.is_err() {
-        println!("failed to write to result");
     }
 }
 
