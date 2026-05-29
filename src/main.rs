@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::fs::File;
+use std::io::BufRead;
+use std::io::BufReader;
+use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::path::Path;
 use std::str::FromStr;
@@ -206,7 +209,7 @@ fn handle_404(stream: &mut TcpStream) -> Result<usize, Error> {
 }
 
 fn parse_request(stream: &mut TcpStream) -> Result<HttpRequest, Error> {
-    let mut buffer: [u8; 512] = [0; 512];
+    let mut reader = BufReader::new(stream.try_clone()?); // try_clone so we don't consume stream
     let mut req: HttpRequest = HttpRequest {
         verb: HttpVerb::GET,
         request_target: String::new(),
@@ -214,38 +217,38 @@ fn parse_request(stream: &mut TcpStream) -> Result<HttpRequest, Error> {
         body: String::new(),
     };
 
-    let bytes_read = stream.read(&mut buffer)?;
-    let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
-    let mut it = request_str.lines();
-
     // 1. Request line
-    if let Some(first_line) = it.next() {
-        let parts: Vec<&str> = first_line.split_whitespace().collect();
-        if parts.len() >= 2 {
-            req.verb = HttpVerb::from_str(parts[0]).unwrap();
-            req.request_target = parts[1].to_string();
-        }
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line)?;
+    if first_line.is_empty() {
+        return Err(Error::new(ErrorKind::UnexpectedEof, "Connection closed"));
+    }
+    let parts: Vec<&str> = first_line.split_whitespace().collect();
+    if parts.len() >= 2 {
+        req.verb = HttpVerb::from_str(parts[0]).unwrap();
+        req.request_target = parts[1].to_string();
     }
 
     // 2. Headers - break on the empty line that separates headers from body
     loop {
-        match it.next() {
-            Some(line) if line.is_empty() => break,
-            Some(line) => {
-                if let Some((key, value)) = line.split_once(':') {
-                    req.headers
-                        .insert(key.to_string(), value.trim().to_string());
-                }
-            }
-            None => break,
+        let mut line = String::new();
+        reader.read_line(&mut line)?; // blocks until a \n arrives rather than doing one big read() and hoping everything is there
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((key, value)) = trimmed.split_once(':') {
+            req.headers
+                .insert(key.to_string(), value.trim().to_string());
         }
     }
 
     // 3. Body - read exactly Content-Length bytes
     if let Some(len_str) = req.headers.get("Content-Length") {
         if let Ok(content_length) = len_str.parse::<usize>() {
-            let remaining = it.collect::<Vec<&str>>().join("\n");
-            req.body = remaining[..content_length.min(remaining.len())].to_string();
+            let mut body = vec![0u8; content_length];
+            reader.read_exact(&mut body)?;
+            req.body = String::from_utf8_lossy(&body).to_string();
         }
     }
 
