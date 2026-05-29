@@ -1,3 +1,5 @@
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -112,14 +114,22 @@ fn handle_echo(stream: &mut TcpStream, echo: &str, req: &HttpRequest) -> Result<
             .unwrap_or(&"".to_string())
             .contains("gzip")
     {
-        response = format!(
+        // Compress the body first, into a buffer
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(echo.as_bytes())?;
+        let compressed = encoder.finish()?;
+
+        let header = format!(
             "HTTP/1.1 200 OK\r\n\
             Content-Type: text/plain\r\n\
             Content-Encoding: gzip\r\n\
-            Content-Length: {}\r\n\r\n\
-        {}",
-            content_len, echo
+            Content-Length: {}\r\n\r\n",
+            compressed.len()
         );
+
+        let mut response = header.into_bytes();
+        response.extend_from_slice(&compressed);
+        stream.write(&response)
     } else {
         response = format!(
             "HTTP/1.1 200 OK\r\n\
@@ -128,8 +138,8 @@ fn handle_echo(stream: &mut TcpStream, echo: &str, req: &HttpRequest) -> Result<
         {}",
             content_len, echo
         );
+        stream.write(response.as_bytes())
     }
-    stream.write(response.as_bytes())
 }
 
 fn handle_get_file(stream: &mut TcpStream, filename: &str) -> Result<usize, Error> {
