@@ -106,7 +106,11 @@ fn handle_echo(stream: &mut TcpStream, echo: &str, req: &HttpRequest) -> Result<
     let content_len = echo.len();
     let response: String;
     if req.headers.contains_key(ACCEPT_ENCODING)
-        && req.headers.get(ACCEPT_ENCODING).unwrap_or(&"".to_string()) == "gzip"
+        && req
+            .headers
+            .get(ACCEPT_ENCODING)
+            .unwrap_or(&"".to_string())
+            .contains("gzip")
     {
         response = format!(
             "HTTP/1.1 200 OK\r\n\
