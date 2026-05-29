@@ -43,6 +43,7 @@ struct HttpRequest {
 
 const USER_AGENT_HEADER: &str = "User-Agent";
 const ACCEPT_ENCODING: &str = "Accept-Encoding";
+const CONNECTION: &str = "Connection";
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:4221").unwrap();
@@ -111,9 +112,9 @@ fn handle_user_agent(stream: &mut TcpStream, req: &HttpRequest) -> Result<usize,
     let content_len = user_agent.len();
     let response = format!(
         "HTTP/1.1 200 OK\r\n\
-                        Content-Type: text/plain\r\n\
-                        Content-Length: {}\r\n\r\n\
-                        {}",
+        Content-Type: text/plain\r\n\
+        Content-Length: {}\r\n\r\n\
+        {}",
         content_len, user_agent
     );
     stream.write(response.as_bytes())
@@ -146,14 +147,32 @@ fn handle_echo(stream: &mut TcpStream, echo: &str, req: &HttpRequest) -> Result<
         response.extend_from_slice(&compressed);
         stream.write(&response)
     } else {
-        response = format!(
-            "HTTP/1.1 200 OK\r\n\
-            Content-Type: text/plain\r\n\
-            Content-Length: {}\r\n\r\n\
-        {}",
-            content_len, echo
-        );
-        stream.write(response.as_bytes())
+        if req
+            .headers
+            .get(CONNECTION)
+            .unwrap_or(&"".to_string())
+            .to_lowercase()
+            == "close"
+        {
+            response = format!(
+                "HTTP/1.1 200 OK\r\n\
+                Content-Type: text/plain\r\n\
+                Connection: close\r\n\
+                Content-Length: {}\r\n\r\n\
+            {}",
+                content_len, echo
+            );
+            stream.write(response.as_bytes())
+        } else {
+            response = format!(
+                "HTTP/1.1 200 OK\r\n\
+                Content-Type: text/plain\r\n\
+                Content-Length: {}\r\n\r\n\
+            {}",
+                content_len, echo
+            );
+            stream.write(response.as_bytes())
+        }
     }
 }
 
